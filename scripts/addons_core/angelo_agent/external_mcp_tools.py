@@ -231,6 +231,8 @@ def _build_direct_mcp_tools():
                 if "part" not in props:
                     props["part"] = dict(_PART_PARAM)
         built.append(entry)
+    from . import fork_mcp_pro
+    built.extend(copy.deepcopy(fork_mcp_pro.FORK_TOOL_SCHEMAS))
     return built
 
 

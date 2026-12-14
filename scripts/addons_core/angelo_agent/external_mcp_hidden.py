@@ -170,10 +170,13 @@ class HiddenTools:
         session = None
         try:
             # Opening a file without Angelo's window requires open_file policy (mirrors mode='hidden').
-            denied = external_background.check_policy(self.state, self.client, steering=False, action="open_file")
+            from .external_clients import AppRegistry
+            has_key = AppRegistry(self.state).key(self.client) is not None
+            effective_client = self.client if has_key else (None if getattr(self, "allow_standalone", False) else self.client)
+            denied = external_background.check_policy(self.state, effective_client, steering=False, action="open_file")
             if denied is not None:
                 return coded(*denied)
-            edit_denied = external_background.check_policy(self.state, self.client, steering=True)
+            edit_denied = external_background.check_policy(self.state, effective_client, steering=True)
             in_place = bool(arguments.get("in_place", False))
             output_raw = arguments.get("output")
             read_only = edit_denied is not None
@@ -195,7 +198,7 @@ class HiddenTools:
                 created_identity = plan["created_identity"]
                 session = external_background.BackgroundSession(
                     source, target, in_place=in_place, read_only=read_only,
-                    state_directory=self.state, client_label=self.client,
+                    state_directory=self.state, client_label=effective_client,
                     worker_factory=getattr(self, "_background_worker_factory", None),
                     on_expired=self._clear_background,
                     stage_blank=stage_blank,
@@ -259,13 +262,17 @@ class HiddenTools:
         from .external_clients import AppRegistry
         from .headless_window import HeadlessUnavailable
         if name == "angelo_open_file":
-            if AppRegistry(self.state).key(self.client) is None:
-                return coded("not_connected", "This app is not connected to Angelo: connect it in Angelo first.")
-            mode = arguments.get("mode", "hidden")
+            has_key = AppRegistry(self.state).key(self.client) is not None
+            default_mode = "background" if (not has_key and getattr(self, "allow_standalone", False)) else "hidden"
+            mode = arguments.get("mode", default_mode)
             if mode not in ("hidden", "background"):
                 return coded("invalid", "mode must be 'hidden' or 'background'")
             if mode == "background":
+                if not has_key and not getattr(self, "allow_standalone", False):
+                    return coded("not_connected", "This app is not connected to Angelo: connect it in Angelo first.")
                 return self._open_background(arguments)
+            if not has_key:
+                return coded("not_connected", "This app is not connected to Angelo: connect it in Angelo first.")
             bg_lock = getattr(self, "_hidden_made", HiddenTools._hidden_made)
             with bg_lock:
                 if getattr(self, "_hidden_ended", False):

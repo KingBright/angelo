@@ -51,9 +51,11 @@ def _version():
 
 
 class Server(AgentTools, DirectTools, HiddenTools):
-    def __init__(self, client, state_directory, stdout=None):
+    def __init__(self, client, state_directory, stdout=None, *, profile="full", allow_standalone=False):
         self.client, self.state = client, Path(state_directory)
         self.stdout = stdout or sys.stdout
+        self.profile = profile
+        self.allow_standalone = bool(allow_standalone)
         self._write_lock = threading.Lock()
         self._cancelled = set()
         self._delivery_hooks = {}
@@ -127,18 +129,26 @@ class Server(AgentTools, DirectTools, HiddenTools):
                     record_reported(self.state, self.client, params.get("clientInfo"))
             except (OSError, PermissionError):
                 pass
-            text = app_tools()["instructions"] if self.connected() else NOT_CONNECTED
-            mismatch = cli_client.endpoint_mismatch(self.state) if self.connected() else ""
+            from . import fork_mcp_pro
+            is_connected = self.connected()
+            text = app_tools()["instructions"] if (is_connected or self.allow_standalone) else NOT_CONNECTED
+            mismatch = cli_client.endpoint_mismatch(self.state) if is_connected else ""
             if mismatch:   # Another Angelo build holds access: every call says so too (cli_client.connect).
                 text = mismatch + "\n\n" + text
             return {"protocolVersion": requested if requested in PROTOCOLS else PROTOCOLS[0],
-                    "capabilities": {"tools": {"listChanged": False}},
+                    "capabilities": {"tools": {"listChanged": True}},
                     "serverInfo": {"name": SERVER_NAME, "title": SERVER_TITLE, "version": _version()},
                     "instructions": text}
         if method == "ping":
             return {}
         if method == "tools/list":
-            return {"tools": app_tools()["tools"] if self.connected() else []}
+            from . import fork_mcp_pro
+            return {"tools": fork_mcp_pro.filter_mcp_tools(
+                app_tools()["tools"],
+                connected=self.connected(),
+                profile=self.profile,
+                allow_standalone=self.allow_standalone,
+            )}
         if method in {"resources/list", "prompts/list", "resources/templates/list"}:
             return {method.split("/")[0] if "templates" not in method else "resourceTemplates": []}
         if method == "logging/setLevel":
@@ -229,9 +239,14 @@ def utf8_stdio(streams=None):
 
 def main(argv=None, environ=None):
     environ = os.environ if environ is None else environ
+    from . import fork_mcp_pro
     parser = argparse.ArgumentParser(prog="angelo-mcp", description="Angelo's MCP server (stdio) for external AI apps.")
     parser.add_argument("--client", required=True, help="this app's name as connected in Angelo (e.g. claude-code)")
     parser.add_argument("--state-dir", help="Angelo agent state directory (default: as the angelo CLI finds it)")
+    parser.add_argument("--profile", choices=fork_mcp_pro.FORK_PROFILES, default="full",
+                        help="toolset profile: full (all tools), compact (core 3D tools, no deferred stubs), threejs")
+    parser.add_argument("--allow-standalone", action="store_true",
+                        help="expose background-file MCP tools even before connecting in Angelo GUI")
     options = parser.parse_args(argv)
     if not protocol.valid_label(options.client):
         parser.error("--client must be 1-32 characters from [A-Za-z0-9._-]")
@@ -242,10 +257,13 @@ def main(argv=None, environ=None):
     utf8_stdio()
     # MCP owns stdout: anything stray must go to stderr, never into the JSON-RPC stream.
     stdout, sys.stdout = sys.stdout, sys.stderr
-    server = Server(options.client, state, stdout=stdout)
+    allow_standalone = bool(options.allow_standalone or fork_mcp_pro.standalone_mcp_enabled(environ))
+    server = Server(options.client, state, stdout=stdout, profile=options.profile, allow_standalone=allow_standalone)
     server.state_override = state if options.state_dir else None   # A hidden Angelo it starts uses this folder too.
+    watcher_stop = fork_mcp_pro.start_registry_watcher(server)
     try:
         server.serve(sys.stdin)
     finally:
+        watcher_stop.set()
         server.end_sessions()   # A hidden-window Angelo ends with the app's session (it saves first).
     return 0

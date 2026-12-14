@@ -103,9 +103,14 @@ class WorkerDirectClient:
         self._sent_identifiers = None
         self._confirmed_credits = []
         self.on_credits_evicted = None
+        from . import fork_mcp_pro
+        self._environ = env
         reads, edits = worker_refusals.worker_tools()
-        self.reads = frozenset(reads)
-        self.edits = frozenset(edits - {SCRIPT})
+        self.reads = frozenset(reads | fork_mcp_pro.FORK_WORKER_TOOLS)
+        if fork_mcp_pro.confined_external_python_enabled(env):
+            self.edits = frozenset(edits | {SCRIPT})
+        else:
+            self.edits = frozenset(edits - {SCRIPT})
         self.allowed = self.reads | self.edits
 
     def _is_closed(self):
@@ -203,10 +208,43 @@ class WorkerDirectClient:
         appends a zero-arg delivery callback to ``deliver_out`` so the caller-facing transport credits the
         read ONLY after delivering the response. Otherwise confirms delivery synchronously before returning.
         """
+        from . import fork_mcp_pro
         if self._is_closed():
             return "unavailable", "This background worker has closed", {"tool": tool}
-        if tool == SCRIPT:
+        is_confined_py = (tool == SCRIPT and fork_mcp_pro.confined_external_python_enabled(self._environ))
+        is_fork_tool = (tool in fork_mcp_pro.FORK_WORKER_TOOLS)
+        if tool == SCRIPT and not is_confined_py:
             return "refused", NO_SCRIPTS_IN_WORKER, {"tool": tool, "error": NO_SCRIPTS_IN_WORKER, "scene_changed": False}
+        if is_fork_tool or is_confined_py:
+            with self.lock:
+                if self._is_closed():
+                    return "unavailable", "This background worker has closed", {"tool": tool}
+                self._flush_confirmed_credits()
+                self.busy = True
+                try:
+                    answer = self.worker.request(
+                        "fork_tool", EDIT_SECONDS, name=tool,
+                        arguments=arguments if isinstance(arguments, dict) else {},
+                    )
+                    err = _decode_worker_error(answer)
+                    if err is not None:
+                        return "invalid" if err.get("error_code") == "VALIDATION" else "refused", err["error"], err
+                    if isinstance(answer, dict):
+                        if isinstance(answer.get("layout"), dict):
+                            self.layout = answer["layout"]
+                        if isinstance(answer.get("revision"), int):
+                            self.revision = answer["revision"]
+                        if answer.get("saved"):
+                            saved_id = answer.get("saved_identity")
+                            if isinstance(saved_id, list) and len(saved_id) == 2:
+                                self.file_identity = (saved_id[0], saved_id[1])
+                                self.file_identity_unknown = False
+                    val = answer.get("value") if isinstance(answer, dict) else answer
+                    return "ok", f"{tool} completed", val if isinstance(val, dict) else {"value": val}
+                except worker_process.WorkerUnavailable as error:
+                    return "unavailable", str(error), {"tool": tool, "error": str(error)}
+                finally:
+                    self.busy = False
         if tool not in self.allowed:
             refused = worker_refusals.in_worker(tool, arguments)
             message = str(refused) if refused is not None else f"{tool} does not run in a background worker"

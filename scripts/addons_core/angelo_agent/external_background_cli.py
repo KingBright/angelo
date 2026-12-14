@@ -212,7 +212,7 @@ def run_cli(options, request, state_directory, environ=None, *, worker_factory=N
     environ = os.environ if environ is None else environ
     roots = _projection_roots(state_directory, environ)
     command = request["command"]
-    reads, edits = external_background.background_tools()
+    reads, edits = external_background.background_tools(environ)
     allowed = reads | edits
 
     if command == "tools":

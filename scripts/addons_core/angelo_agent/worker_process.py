@@ -53,6 +53,7 @@ RELEASE_SWITCHES = {
     "ANGELO_ADAPTIVE_EFFORT": frozenset({"0", "1"}),
     "ANGELO_ADAPTIVE_VIEW_RESOLUTION": frozenset({"0", "1"}),
     "ANGELO_WORKER_MODEL_TIER": frozenset({"fast", "balanced"}),
+    "ANGELO_ALLOW_CONFINED_EXTERNAL_PYTHON": frozenset({"0", "1"}),
 }
 
 

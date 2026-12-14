@@ -83,10 +83,16 @@ BACKGROUND_READ_ONLY_NEXT = (
 IDLE_SECONDS = 30 * 60.0                        # 30-minute idle timeout for persistent MCP background sessions.
 
 
-def background_tools():
-    """``(reads, edits)`` supported in ``--background`` headless mode (no unreviewed Python)."""
+def background_tools(environ=None):
+    """``(reads, edits)`` supported in ``--background`` headless mode."""
+    from . import fork_mcp_pro
     reads, edits = worker_refusals.worker_tools()
-    return frozenset(reads), frozenset(edits - {SCRIPT})
+    full_reads = frozenset(reads | fork_mcp_pro.FORK_WORKER_TOOLS)
+    if fork_mcp_pro.confined_external_python_enabled(environ):
+        full_edits = frozenset(edits | {SCRIPT})
+    else:
+        full_edits = frozenset(edits - {SCRIPT})
+    return full_reads, full_edits
 
 
 def _vet_background_source(client, source, target, *, state_directory=None, environ=None):

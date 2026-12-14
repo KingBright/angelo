@@ -7,7 +7,17 @@
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "addons_core"))
+fork_scripts = Path(__file__).resolve().parents[1]
+fork_addons = fork_scripts / "addons_core"
+fork_pkg = str(fork_addons / "angelo_agent")
+sys.path.insert(0, str(fork_addons))
+if "angelo_agent" in sys.modules:
+    _pkg = sys.modules["angelo_agent"]
+    if hasattr(_pkg, "__path__") and fork_pkg not in list(_pkg.__path__):
+        _pkg.__path__.insert(0, fork_pkg)
+    for _mod in ("angelo_agent.worker_main", "angelo_agent.worker_host",
+                 "angelo_agent.worker_refusals", "angelo_agent.fork_mcp_pro"):
+        sys.modules.pop(_mod, None)
 
 arguments = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
 if arguments[:1] != ["--worker"]:

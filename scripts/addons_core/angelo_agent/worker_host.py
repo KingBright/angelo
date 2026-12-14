@@ -180,6 +180,9 @@ class WorkerHost:
         if op == "switch_part":   # Another part for this warm worker (worker_switch).
             from .worker_switch import switch_part
             return switch_part(self, request.get("part"))
+        if op == "fork_tool":
+            from . import fork_mcp_pro
+            return fork_mcp_pro.execute_worker_tool(self, request)
         if self.chats is not None:
             if str(op).startswith("chat."):
                 return self.chats.handle(request)

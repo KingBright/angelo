@@ -39,9 +39,10 @@ def worker_tools():
     from .scene_spec import SCENE_NAMES
     from .validation_spec import VALIDATION_NAMES
     from .view_spec import TOOL_NAME as VIEW
+    from . import fork_mcp_pro
     reads = (SCENE_NAMES | VALIDATION_NAMES | (RECIPE_NAMES - {"angelo_apply_recipe"})
              | {"angelo_inspect_scene", "angelo_scene_settings", "angelo_read_data", "angelo_blender_api",
-                "angelo_agent_capabilities", VIEW})
+                "angelo_agent_capabilities", VIEW} | fork_mcp_pro.EXTRA_WINDOWLESS_READS)
     edits = frozenset({"angelo_create_cube", "angelo_set_transform", "angelo_apply_batch", "angelo_scene_program",
                        "angelo_apply_recipe"})
     return frozenset(reads & WINDOWLESS), frozenset(edits & WINDOWLESS) | {SCRIPT}
